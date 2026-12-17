@@ -1,2 +1,10 @@
 /.private/
 
+*.exe
+# the same binaries where they carry no extension
+/jas3tool
+/jas3gui
+__publish.bat
+# credentials files never belong in the repository
+credentials.json
+*.credentials.json

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mkskill>
+  <version-spec params="major:byte,minor:[0-99],build:word">
+    <version major="0" minor="0" build="1" lock="major">
+      <ts>2026-12-17T20:00:00Z</ts>
+    </version>
+    <label key="title" volatile="true" default-to-ts="true">2026-12-17T20:00:00Z</label>
+    <create file="__publish.bat" git-ignore="true" eol="crlf">
+@echo off
+set TAG={$$$ version $$$}
+git rev-parse -q --verify refs/tags/%TAG% &gt;NUL 2&gt;&amp;1 &amp;&amp; goto :exists
+git ls-remote --exit-code --tags origin %TAG% &gt;NUL 2&gt;&amp;1 &amp;&amp; goto :exists
+git tag %TAG%
+git push origin main --tags
+exit /b 0
+:exists
+echo ERROR: tag %TAG% already exists - run -vinc first
+exit /b 1
+</create>
+  </version-spec>
+  <project id="main" name="jas3tool" project-type="Go-Module">
+    <meta>
+      <module>github.com/pablo-botella/jas3tool</module>
+      <license>MIT</license>
+      <description>Just Another S3 Tool: a command line tool and a desktop program for S3-compatible stores, and the Go packages they are made of. Use when working with the jas3tool command (ls, stat, du, cat, get, put, cp, mv, rm, undelete, url, uploads, profiles; text or JSON lines), with jas3gui, or with the Go packages under github.com/pablo-botella/jas3tool: s3client (the S3 protocol over the standard library), transfer (whole objects, in parts, in parallel, resumable), profiles (the credentials file) and s3test (an S3 store in memory for tests).</description>
+    </meta>
+    <child-project id="cli" name="jas3tool-cli" path="./cmd/jas3tool" project-type="Go-CLI">
+      <embed filename="jas3tool_generated_embed.go" module-name="main" embed-parent="*" embed-version="{$$$ ver:version $$$}"></embed>
+    </child-project>
+  </project>
+  <version-history max="10">
+  </version-history>
+</mkskill>
