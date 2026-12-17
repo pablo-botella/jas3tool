@@ -806,14 +806,14 @@ func TestUploads(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		var n atomic.Int32
-		b.web.Fault = func(r *http.Request) *s3test.Fault {
+		b.web.Misbehave(func(r *http.Request) *s3test.Fault {
 			if r.Method == "PUT" && n.Add(1) > parts {
 				cancel()
 				return &s3test.Fault{Delay: 50 * time.Millisecond, Hang: true}
 			}
 			return nil
-		}
-		defer func() { b.web.Fault = nil }()
+		})
+		defer b.web.Misbehave(nil)
 		var out, errs bytes.Buffer
 		if code := run(ctx, args, nil, &out, &errs); code != exitInterrupted || !strings.Contains(errs.String(), "jas3tool: interrupted") {
 			t.Errorf("%d: %s%s", code, &out, &errs)
@@ -855,7 +855,7 @@ func TestProfiles(t *testing.T) {
 	if r := b.records(b.ok("profiles", "-check", "-json")); len(r) != 2 || r[0]["name"] != "web" || r[0]["check"] != "good" {
 		t.Errorf("%v", r)
 	}
-	b.web.Fault = func(*http.Request) *s3test.Fault { return &s3test.Fault{Status: 403, Code: "AccessDenied"} }
+	b.web.Misbehave(func(*http.Request) *s3test.Fault { return &s3test.Fault{Status: 403, Code: "AccessDenied"} })
 	if out := b.ok("profiles", "-check", "-profile", "web"); !strings.Contains(out, "good, but not for listing buckets") || strings.Contains(out, "other") {
 		t.Error(out)
 	}

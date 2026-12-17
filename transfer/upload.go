@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -101,14 +103,7 @@ func (m *Mover) upload(ctx context.Context, r io.ReaderAt, size int64, to Object
 		if id, there, err = unfinished(ctx, to); err != nil {
 			return res, err
 		}
-		// The parts that are there decide how large the rest are.
-		largest := int64(0)
-		for _, t := range there {
-			largest = max(largest, t.Size)
-		}
-		if largest >= s3client.MinPart && pieces(largest, size) <= s3client.MaxParts {
-			part = largest
-		}
+		part = sizeOfParts(part, size, there)
 	}
 	if id == "" {
 		if id, err = to.Client.Create(ctx, to.Bucket, to.Key, opt.Headers); err != nil {
@@ -146,6 +141,46 @@ func (m *Mover) upload(ctx context.Context, r io.ReaderAt, size int64, to Object
 		err = errors.Join(err, abort(ctx, to, id))
 	}
 	return res, err
+}
+
+// sizeOfParts is how large the parts of an upload that goes on are, after the ones the
+// store already has: the size wanted if those are where it puts them, or else the size
+// that puts the most of them where they are. The store does not say where a part began,
+// so a part is where a size puts it if a part of that size and with its number would be
+// as long. The last one, which is shorter, tells the size of the others too. Of two sizes
+// that do as well the one wanted stays, or else the larger, which takes fewer requests.
+func sizeOfParts(wanted, size int64, there map[int]s3client.Part) int64 {
+	numbers := slices.Sorted(maps.Keys(there))
+	fit := func(part int64) (n int) {
+		if part < min(wanted, s3client.MinPart) || part > s3client.MaxPart || pieces(part, size) > s3client.MaxParts {
+			return -1
+		}
+		for _, number := range numbers {
+			if number >= 1 && number <= pieces(part, size) {
+				if _, length := piece(number-1, part, size); length == there[number].Size {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	best, most := wanted, fit(wanted)
+	for _, number := range numbers {
+		if most == len(there) {
+			break
+		}
+		t := there[number]
+		guesses := []int64{t.Size}
+		if number > 1 && t.Size < size && (size-t.Size)%int64(number-1) == 0 { // the last one
+			guesses = append(guesses, (size-t.Size)/int64(number-1))
+		}
+		for _, g := range guesses {
+			if n := fit(g); n > most || n == most && best != wanted && g > best {
+				best, most = g, n
+			}
+		}
+	}
+	return best
 }
 
 // unfinished looks for the last upload of an object that was left half way, and for

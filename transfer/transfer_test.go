@@ -225,7 +225,7 @@ func TestThroughTrouble(t *testing.T) {
 	srv := store(t, "b", "c")
 	var mu sync.Mutex
 	dice := rand.New(rand.NewPCG(3, 4))
-	srv.Fault = func(r *http.Request) *s3test.Fault {
+	srv.Misbehave(func(r *http.Request) *s3test.Fault {
 		mu.Lock()
 		defer mu.Unlock()
 		switch dice.IntN(8) {
@@ -237,7 +237,7 @@ func TestThroughTrouble(t *testing.T) {
 			return &s3test.Fault{Cut: int64(1 + dice.IntN(20000))}
 		}
 		return nil
-	}
+	})
 	c := client(t, srv, func(cfg *s3client.Config) { cfg.Attempts = 15 })
 	m := mover(t, srv, 30000)
 	data := noise(400_000, 9)
@@ -291,12 +291,12 @@ func TestThroughTrouble(t *testing.T) {
 func TestLostAnswer(t *testing.T) {
 	srv := store(t, "b")
 	var lost atomic.Int32
-	srv.Fault = func(r *http.Request) *s3test.Fault {
+	srv.Misbehave(func(r *http.Request) *s3test.Fault {
 		if r.Method == "POST" && r.URL.Query().Has("uploadId") && lost.Add(1) == 1 {
 			return &s3test.Fault{After: true}
 		}
 		return nil
-	}
+	})
 	m := mover(t, srv, 1000)
 	data := noise(3500, 2)
 	res, err := m.Upload(t.Context(), file(t, data), Object{Client: client(t, srv), Bucket: "b", Key: "k"}, UploadOptions{})
@@ -311,13 +311,13 @@ func TestLostAnswer(t *testing.T) {
 // stopAfter cancels when a number of requests of some kind have been served.
 func stopAfter(srv *s3test.Server, n int32, cancel func(), is func(*http.Request) bool) {
 	var count atomic.Int32
-	srv.Fault = func(r *http.Request) *s3test.Fault {
+	srv.Misbehave(func(r *http.Request) *s3test.Fault {
 		if is(r) && count.Add(1) > n {
 			cancel()
 			return &s3test.Fault{Delay: 20 * time.Millisecond, Hang: true}
 		}
 		return nil
-	}
+	})
 }
 
 func isPart(r *http.Request) bool  { return r.Method == "PUT" && r.URL.Query().Has("partNumber") }
@@ -372,7 +372,7 @@ func TestUploadInterrupted(t *testing.T) {
 	if n := srv.Uploads("b"); n != 1 {
 		t.Fatalf("%d uploads to go on with", n)
 	}
-	srv.Fault = nil
+	srv.Misbehave(nil)
 	srv.Requests()
 	// Even if a part is no longer the same in the file, and others ask for other parts.
 	copy(data[100:], "changed")
@@ -404,13 +404,76 @@ func TestUploadInterrupted(t *testing.T) {
 	}
 }
 
+func TestSizeOfParts(t *testing.T) {
+	const gib = 1 << 30
+	part := func(number int, size int64) s3client.Part { return s3client.Part{Number: number, Size: size} }
+	for _, c := range []struct {
+		size, wanted int64
+		there        []s3client.Part
+		want         int64
+	}{
+		{40 * mib, 16 * mib, nil, 16 * mib},
+		{40 * mib, 16 * mib, []s3client.Part{part(3, 8*mib)}, 16 * mib}, // only the last one, which is shorter
+		{40 * mib, 16 * mib, []s3client.Part{part(2, 16*mib), part(3, 8*mib)}, 16 * mib},
+		{40 * mib, 8 * mib, []s3client.Part{part(1, 16*mib), part(2, 16*mib)}, 16 * mib}, // sent with other settings
+		{40 * mib, 5 * mib, []s3client.Part{part(1, 16*mib), part(3, 8*mib)}, 16 * mib},
+		{40 * mib, 32 * mib, []s3client.Part{part(3, 8*mib)}, 16 * mib}, // the last one tells the size of the others
+		{27*mib + 5, 8 * mib, []s3client.Part{part(1, 5*mib), part(2, 5*mib)}, 5 * mib},
+		{100 * gib, DefaultPartSize, []s3client.Part{part(6400, DefaultPartSize)}, DefaultPartSize},
+		{40 * mib, 16 * mib, []s3client.Part{part(1, 1024)}, 16 * mib}, // nothing that makes sense
+		{40 * mib, 16 * mib, []s3client.Part{part(7, 16*mib)}, 16 * mib},
+	} {
+		there := map[int]s3client.Part{}
+		for _, p := range c.there {
+			there[p.Number] = p
+		}
+		if got := sizeOfParts(c.wanted, c.size, there); got != c.want {
+			t.Errorf("%d bytes in parts of %d, with %v: %d, not %d", c.size, c.wanted, c.there, got, c.want)
+		}
+	}
+}
+
+// What was left of an upload is used, even if all there is is its last part.
+func TestResumeWithTheLastPart(t *testing.T) {
+	srv := store(t, "b")
+	m := mover(t, srv, 8*mib)
+	c := client(t, srv)
+	to := Object{Client: c, Bucket: "b", Key: "big"}
+	data := noise(21*mib, 9) // two parts of 8 MiB and one of 5
+	path := file(t, data)
+	id, err := c.Create(t.Context(), "b", "big", s3client.Headers{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.UploadPart(t.Context(), "b", "big", id, 3, bytes.NewReader(data[16*mib:]), 5*mib, nil); err != nil {
+		t.Fatal(err)
+	}
+	srv.Requests()
+	res, err := m.Upload(t.Context(), path, to, UploadOptions{Resume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := srv.Get("b", "big"); o == nil || !bytes.Equal(o.Data, data) {
+		t.Error("what was stored is different")
+	}
+	var sent []string
+	for _, r := range srv.Requests() {
+		if strings.Contains(r, "partNumber") {
+			sent = append(sent, r)
+		}
+	}
+	if len(sent) != 2 || res.Reused != 5*mib {
+		t.Errorf("%d bytes were there already, and these parts were sent: %q", res.Reused, sent)
+	}
+}
+
 func TestFileChangesMeanwhile(t *testing.T) {
 	srv := store(t, "b")
 	m := mover(t, srv, 1000)
 	for _, size := range []int{500, 5000} {
 		path := file(t, noise(size, 1))
 		var once sync.Once
-		srv.Fault = func(r *http.Request) *s3test.Fault {
+		srv.Misbehave(func(r *http.Request) *s3test.Fault {
 			if r.Method == "PUT" {
 				once.Do(func() {
 					f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
@@ -425,7 +488,7 @@ func TestFileChangesMeanwhile(t *testing.T) {
 				return &s3test.Fault{Status: 400, Code: "XAmzContentSHA256Mismatch"}
 			}
 			return nil
-		}
+		})
 		if _, err := m.Upload(t.Context(), path, Object{Client: client(t, srv), Bucket: "b", Key: "k"}, UploadOptions{}); !errors.Is(err, ErrFileChanged) {
 			t.Errorf("%d bytes: %v", size, err)
 		}
@@ -506,7 +569,7 @@ func TestDownloadInterrupted(t *testing.T) {
 			t.Fatalf("%v", err)
 		}
 		only(t, dir, "big.jas3part", "big.jas3part.json")
-		srv.Fault = nil
+		srv.Misbehave(nil)
 		srv.Requests()
 	}
 	asked := func() (n int) {
@@ -586,15 +649,15 @@ func TestObjectChangesMeanwhile(t *testing.T) {
 			return srv.Get("b", "k2").Data, nil
 		},
 	} {
-		srv.Fault = nil
+		srv.Misbehave(nil)
 		srv.Set("b", "k", before, nil)
 		var count atomic.Int32
-		srv.Fault = func(r *http.Request) *s3test.Fault {
+		srv.Misbehave(func(r *http.Request) *s3test.Fault {
 			if isPiece(r) && count.Add(1) == 4 {
 				srv.Set("b", "k", after, nil)
 			}
 			return nil
-		}
+		})
 		got, err := do()
 		if err != nil || !bytes.Equal(got, after) {
 			t.Errorf("%s: %d bytes that are not the last ones, %v", name, len(got), err)
@@ -606,12 +669,12 @@ func TestObjectChangesMeanwhile(t *testing.T) {
 
 	// One that changes all the time cannot be read.
 	var n atomic.Int64
-	srv.Fault = func(r *http.Request) *s3test.Fault {
+	srv.Misbehave(func(r *http.Request) *s3test.Fault {
 		if isPiece(r) {
 			srv.Set("b", "k", noise(9500, uint64(n.Add(1))), nil)
 		}
 		return nil
-	}
+	})
 	dir := t.TempDir()
 	if _, err := m.Download(t.Context(), from, filepath.Join(dir, "x"), DownloadOptions{Resume: true}); !errors.Is(err, ErrChanged) {
 		t.Errorf("%v", err)
@@ -633,12 +696,12 @@ func TestDownloadBusy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "big")
 	inside, goOn := make(chan bool), make(chan bool)
 	var once sync.Once
-	srv.Fault = func(r *http.Request) *s3test.Fault {
+	srv.Misbehave(func(r *http.Request) *s3test.Fault {
 		if isPiece(r) {
 			once.Do(func() { inside <- true; <-goOn })
 		}
 		return nil
-	}
+	})
 	done := make(chan error)
 	go func() {
 		_, err := m.Download(t.Context(), from, path, DownloadOptions{Resume: true})
@@ -674,7 +737,7 @@ func TestDiscard(t *testing.T) {
 			t.Fatal("it was not interrupted")
 		}
 	}
-	srv.Fault = nil
+	srv.Misbehave(nil)
 	if n := srv.Uploads("b"); n != 2 {
 		t.Fatalf("%d were left", n)
 	}
@@ -834,7 +897,7 @@ func TestLimit(t *testing.T) {
 func TestStreamsAreShared(t *testing.T) {
 	srv := store(t, "b")
 	var now, most atomic.Int32
-	srv.Fault = func(r *http.Request) *s3test.Fault {
+	srv.Misbehave(func(r *http.Request) *s3test.Fault {
 		n := now.Add(1)
 		for {
 			if seen := most.Load(); n <= seen || most.CompareAndSwap(seen, n) {
@@ -844,7 +907,7 @@ func TestStreamsAreShared(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 		now.Add(-1)
 		return nil
-	}
+	})
 	m := mover(t, srv, 1000) // 4 streams
 	c := client(t, srv)
 	var wg sync.WaitGroup

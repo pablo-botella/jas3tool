@@ -10,7 +10,7 @@
 //
 // It is strict where stores are: it checks the signature of every request against what
 // was really received, the hash of every body, the size of the parts and the clock. And
-// it can misbehave on purpose, the way stores and networks do: see [Server.Fault] and
+// it can misbehave on purpose, the way stores and networks do: see [Server.Misbehave] and
 // the fields that take abilities away.
 //
 // It shares no code with the s3client package, so that a mistake in one is not repeated
@@ -37,6 +37,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -52,8 +53,6 @@ type Server struct {
 
 	// Now is the clock of the store.
 	Now func() time.Time
-	// Fault is asked before each request is served. Nil, or a nil answer, is to serve it.
-	Fault func(*http.Request) *Fault
 	// PageSize is the most entries a page of a listing has. The default is 1000.
 	PageSize int
 	// MinPart is the least a part can measure, but for the last one. The default is 5 MiB.
@@ -69,7 +68,8 @@ type Server struct {
 	// Versioned makes the buckets keep what is replaced or deleted.
 	Versioned bool
 
-	http *httptest.Server
+	http  *httptest.Server
+	fault atomic.Pointer[func(*http.Request) *Fault]
 
 	mu       sync.Mutex
 	buckets  map[string]*bucket
@@ -268,6 +268,29 @@ func (s *Server) Uploads(bucketName string) int {
 	return len(s.buckets[bucketName].uploads)
 }
 
+// Misbehave sets what is asked before each request is served: the [Fault] it answers is
+// how the request goes wrong, and a nil one is to serve it. Nil serves every request. It
+// can be changed at any moment, while requests are being served, and it must be safe to
+// call from several goroutines.
+func (s *Server) Misbehave(fault func(*http.Request) *Fault) {
+	if fault == nil {
+		s.fault.Store(nil)
+		return
+	}
+	s.fault.Store(&fault)
+}
+
+// Parts returns how many parts the unfinished uploads of a bucket have.
+func (s *Server) Parts(bucketName string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, u := range s.buckets[bucketName].uploads {
+		n += len(u.parts)
+	}
+	return n
+}
+
 // Requests returns the requests received so far, as "GET /bucket/key?query", and
 // forgets them.
 func (s *Server) Requests() []string {
@@ -291,8 +314,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Date", s.Now().UTC().Format(http.TimeFormat))
 	w.Header().Set("X-Amz-Request-Id", "TEST-REQUEST")
 
-	if s.Fault != nil {
-		if f := s.Fault(r); f != nil {
+	if fault := s.fault.Load(); fault != nil {
+		if f := (*fault)(r); f != nil {
 			time.Sleep(f.Delay)
 			switch {
 			case f.After:

@@ -167,7 +167,7 @@ func fresh(t *testing.T) *fixture {
 	x := &fixture{t: t, user: &user{t: t}, srv: s3test.New("b", "other"), far: s3test.New("away"), log: &safeBuffer{}}
 	t.Cleanup(x.srv.Close)
 	t.Cleanup(x.far.Close)
-	x.srv.Fault = func(r *http.Request) *s3test.Fault {
+	x.srv.Misbehave(func(r *http.Request) *s3test.Fault {
 		if x.down.Load() {
 			return &s3test.Fault{Hang: true}
 		}
@@ -175,7 +175,7 @@ func fresh(t *testing.T) *fixture {
 			return (*f)(r)
 		}
 		return nil
-	}
+	})
 	dir := t.TempDir()
 	f := profiles.New(filepath.Join(dir, "credentials.json"))
 	f.Set("main", profileOf(x.srv))
@@ -1295,7 +1295,7 @@ func TestQueues(t *testing.T) {
 	}
 	eventually(t, "it has begun", begun)
 	// Two of 16 MiB and one of 8, and any of them can be the one that waits.
-	eventually(t, "two of the three parts are there", func() bool { return x.activity("uploads").Batches[0].Moved >= 24<<20 })
+	eventually(t, "two of the three parts are there", func() bool { return x.srv.Parts("b") == 2 })
 	time.Sleep(200 * time.Millisecond)
 	s := x.activity("uploads")
 	if b := s.Batches[0]; len(b.Running) != 1 || b.Running[0].Name != "big.bin" || b.Running[0].Total != 40<<20 || b.Size != 40<<20 || b.Jobs != 1 ||
@@ -1330,14 +1330,14 @@ func TestQueues(t *testing.T) {
 	if o := x.srv.Get("b", "in/big.bin"); o == nil || len(o.Data) != 40<<20 {
 		t.Error("it is not there")
 	}
-	sent := 0
-	for _, r := range x.srv.Requests() {
+	sent, all := 0, x.srv.Requests()
+	for _, r := range all {
 		if strings.Contains(r, "partNumber") {
 			sent++
 		}
 	}
-	if sent > 2 { // the one that was missing, and the same one that was on its way before
-		t.Errorf("%d parts were sent", sent)
+	if sent > 1 { // the one that was missing, if the one on its way before did not get there in the end
+		t.Errorf("%d parts were sent: %q", sent, all)
 	}
 	eventually(t, "it is said", func() bool { return strings.Contains(x.log.String(), "finished") })
 	if s := x.activity("uploads"); s.Left || s.Paused || !s.Batches[0].Finished {

@@ -179,12 +179,12 @@ func TestMoveNeverLoses(t *testing.T) {
 	intact("onto itself, under another name")
 
 	old()
-	srv.Fault = func(r *http.Request) *s3test.Fault {
+	srv.Misbehave(func(r *http.Request) *s3test.Fault {
 		if r.Method == "DELETE" {
 			return &s3test.Fault{Status: 403, Code: "AccessDenied"}
 		}
 		return nil
-	}
+	})
 	if _, err := m.Move(t.Context(), from, to, CopyOptions{}); !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "copied and not deleted") {
 		t.Errorf("%v", err)
 	}
@@ -198,14 +198,14 @@ func TestMoveNeverLoses(t *testing.T) {
 		"a copy that is other": func() { other.Set("z", "k", noise(3500, 2), nil) },
 	} {
 		old()
-		srv.Fault = nil
+		srv.Misbehave(nil)
 		other.MinPart = 1000
-		other.Fault = func(r *http.Request) *s3test.Fault {
+		other.Misbehave(func(r *http.Request) *s3test.Fault {
 			if r.Method == "HEAD" {
 				spoil()
 			}
 			return nil
-		}
+		})
 		if _, err := m.Move(t.Context(), from, Object{Client: z, Bucket: "z", Key: "k"}, CopyOptions{}); err == nil {
 			t.Errorf("%s: no error", name)
 		}
@@ -214,12 +214,12 @@ func TestMoveNeverLoses(t *testing.T) {
 
 	// Somebody replaces the original just after it was copied.
 	old()
-	other.Fault = func(r *http.Request) *s3test.Fault {
+	other.Misbehave(func(r *http.Request) *s3test.Fault {
 		if r.Method == "HEAD" {
 			srv.Set("a", "k", []byte("newer"), nil)
 		}
 		return nil
-	}
+	})
 	if _, err := m.Move(t.Context(), from, Object{Client: z, Bucket: "z", Key: "k"}, CopyOptions{}); !errors.Is(err, ErrChanged) {
 		t.Errorf("%v", err)
 	}

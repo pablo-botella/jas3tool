@@ -387,9 +387,9 @@ func TestErrors(t *testing.T) {
 
 func TestRedirectIsExplained(t *testing.T) {
 	srv := server(t, "b")
-	srv.Fault = func(*http.Request) *s3test.Fault {
+	srv.Misbehave(func(*http.Request) *s3test.Fault {
 		return &s3test.Fault{Status: http.StatusMovedPermanently, Code: "PermanentRedirect", Message: "The bucket must be addressed using the specified endpoint."}
-	}
+	})
 	_, err := client(t, srv, nil).List(t.Context(), "b", s3client.ListOptions{})
 	if err == nil || !strings.Contains(err.Error(), "PermanentRedirect") || !strings.Contains(err.Error(), "check the endpoint and the region") {
 		t.Errorf("%v", err)
@@ -402,12 +402,12 @@ func TestRedirectIsExplained(t *testing.T) {
 // failing makes the first n requests of a store go wrong.
 func failing(srv *s3test.Server, n int32, f s3test.Fault) {
 	var count atomic.Int32
-	srv.Fault = func(*http.Request) *s3test.Fault {
+	srv.Misbehave(func(*http.Request) *s3test.Fault {
 		if count.Add(1) <= n {
 			return &f
 		}
 		return nil
-	}
+	})
 }
 
 func TestRetries(t *testing.T) {
@@ -801,7 +801,7 @@ func TestManyAtOnce(t *testing.T) {
 	srv := server(t, "b")
 	var mu sync.Mutex
 	dice := rand.New(rand.NewPCG(1, 2))
-	srv.Fault = func(*http.Request) *s3test.Fault {
+	srv.Misbehave(func(*http.Request) *s3test.Fault {
 		mu.Lock()
 		defer mu.Unlock()
 		switch dice.IntN(10) {
@@ -811,7 +811,7 @@ func TestManyAtOnce(t *testing.T) {
 			return &s3test.Fault{Hang: true}
 		}
 		return nil
-	}
+	})
 	c := client(t, srv, func(cfg *s3client.Config) { cfg.Attempts = 12 })
 	var wg sync.WaitGroup
 	for i := range 200 {

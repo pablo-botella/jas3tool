@@ -253,7 +253,7 @@ func (v *view) take(before *view) (toWeigh []string) {
 
 // readView reads what there is in a place. It tells when there is something to show.
 func (d *Desk) readView(v *view, first func()) {
-	add := func(things []thing) (full bool) {
+	add := func(things []thing, last bool) (full bool) {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		v.things = append(v.things, things...)
@@ -261,28 +261,34 @@ func (d *Desk) readView(v *view, first func()) {
 		if len(v.things) >= maxThings {
 			v.more = true
 		}
+		// The end is told with what came last, so that who waits for the first lot and
+		// gets the last one sees that there is nothing more to wait for.
+		v.reading = v.reading && !last && !v.more
 		return v.more
 	}
-	err := d.readPlace(v.ctx, v.opening, func(things []thing) bool {
-		full := add(things)
+	err := d.readPlace(v.ctx, v.opening, func(things []thing, last bool) bool {
+		full := add(things, last)
 		first()
 		return full
 	})
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.reading, v.err = false, err
-	v.changes++
+	if v.reading || err != nil {
+		v.reading, v.err = false, err
+		v.changes++
+	}
 }
 
 // readPlace gives what there is in a place, by lots, until it is told that it is enough.
-func (d *Desk) readPlace(ctx context.Context, o opening, lot func([]thing) (enough bool)) error {
+// last says that nothing comes after a lot, and that the reading went well.
+func (d *Desk) readPlace(ctx context.Context, o opening, lot func(things []thing, last bool) (enough bool)) error {
 	if o.At.Bucket == "" {
 		all, err := d.buckets(ctx, o.At.Profile)
 		things := make([]thing, len(all))
 		for i, b := range all {
 			things[i] = thing{name: b.Name, key: sortKey(b.Name), size: -1, time: b.Time, folder: true, added: b.Added}
 		}
-		lot(things)
+		lot(things, err == nil)
 		return err
 	}
 	c, err := d.client(o.At.Profile)
@@ -301,7 +307,7 @@ func (d *Desk) readPlace(ctx context.Context, o opening, lot func([]thing) (enou
 				things = append(things, thing{name: name, key: sortKey(name), size: -1, folder: true})
 			}
 		}
-		if lot(things) || next == "" {
+		if lot(things, next == "") || next == "" {
 			return nil
 		}
 		token = next
