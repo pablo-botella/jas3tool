@@ -178,6 +178,23 @@ func unfinished(ctx context.Context, to Object) (id string, parts map[int]s3clie
 	return id, parts, err
 }
 
+// DiscardUpload gives up the uploads of an object that were left half way, whoever began
+// them, and so deletes the parts the store has of them.
+func DiscardUpload(ctx context.Context, to Object) error {
+	for u, err := range to.Client.Uploads(ctx, to.Bucket, to.Key) {
+		if err != nil {
+			return err
+		}
+		if u.Key != to.Key {
+			continue
+		}
+		if err := to.Client.Abort(ctx, to.Bucket, to.Key, u.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // complete puts the parts of an object together.
 func complete(ctx context.Context, to Object, id string, parts []s3client.Part, size int64) (etag string, err error) {
 	etag, err = to.Client.Complete(ctx, to.Bucket, to.Key, id, parts)

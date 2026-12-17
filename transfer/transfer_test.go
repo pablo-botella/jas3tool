@@ -323,8 +323,27 @@ func stopAfter(srv *s3test.Server, n int32, cancel func(), is func(*http.Request
 func isPart(r *http.Request) bool  { return r.Method == "PUT" && r.URL.Query().Has("partNumber") }
 func isPiece(r *http.Request) bool { return r.Method == "GET" && r.Header.Get("Range") != "" }
 
+// What is large goes in larger parts: the protocol allows 10,000 of them, of 5 GiB at most.
+func TestPartSize(t *testing.T) {
+	const gib, tib = 1 << 30, 1 << 40
+	for _, c := range []struct{ size, wanted, want int64 }{
+		{100 * mib, DefaultPartSize, DefaultPartSize},
+		{100 * gib, DefaultPartSize, DefaultPartSize}, // in 6,400 parts
+		{100 * gib, 5 * mib, 11 * mib},
+		{200 * gib, DefaultPartSize, 21 * mib},
+		{5 * tib, DefaultPartSize, 525 * mib}, // the largest object there can be
+		{5 * tib, s3client.MaxPart, s3client.MaxPart},
+	} {
+		got := partSize(c.size, c.wanted)
+		if n := pieces(got, c.size); got != c.want || n > s3client.MaxParts || got > s3client.MaxPart {
+			t.Errorf("%d bytes, in parts of %d: %d, %d parts", c.size, c.wanted, got, n)
+		}
+	}
+}
+
 func TestUploadInterrupted(t *testing.T) {
 	srv := store(t, "b")
+	srv.PageSize = 2 // what is there is listed in more than one page, as with 6,400 parts
 	m, err := New(Options{PartSize: 5 * mib, Streams: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -629,6 +648,9 @@ func TestDownloadBusy(t *testing.T) {
 	if _, err := m.Download(t.Context(), from, path, DownloadOptions{Resume: true}); !errors.Is(err, ErrBusy) {
 		t.Errorf("two at once: %v", err)
 	}
+	if err := DiscardDownload(path); !errors.Is(err, ErrBusy) {
+		t.Errorf("discarded while it goes on: %v", err)
+	}
 	goOn <- true
 	if err := <-done; err != nil {
 		t.Error(err)
@@ -637,6 +659,48 @@ func TestDownloadBusy(t *testing.T) {
 		t.Errorf("what was read is different: %v", err)
 	}
 	only(t, filepath.Dir(path), "big")
+}
+
+// What is left for the next time can be given up.
+func TestDiscard(t *testing.T) {
+	srv := store(t, "b")
+	m := mover(t, srv, 1000)
+	c := client(t, srv)
+	path := file(t, noise(9500, 1))
+	for _, key := range []string{"k", "k2"} {
+		ctx, cancel := context.WithCancel(t.Context())
+		stopAfter(srv, 4, cancel, isPart)
+		if _, err := m.Upload(ctx, path, Object{Client: c, Bucket: "b", Key: key}, UploadOptions{Resume: true}); err == nil {
+			t.Fatal("it was not interrupted")
+		}
+	}
+	srv.Fault = nil
+	if n := srv.Uploads("b"); n != 2 {
+		t.Fatalf("%d were left", n)
+	}
+	for range 2 { // the second time there is nothing to do
+		if err := DiscardUpload(t.Context(), Object{Client: c, Bucket: "b", Key: "k"}); err != nil {
+			t.Error(err)
+		}
+		if n := srv.Uploads("b"); n != 1 {
+			t.Errorf("%d are left, and one is of another object", n)
+		}
+	}
+
+	srv.Set("b", "k", noise(9500, 2), nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	stopAfter(srv, 4, cancel, isPiece)
+	to := filepath.Join(t.TempDir(), "x")
+	if _, err := m.Download(ctx, Object{Client: c, Bucket: "b", Key: "k"}, to, DownloadOptions{Resume: true}); err == nil {
+		t.Fatal("it was not interrupted")
+	}
+	only(t, filepath.Dir(to), "x.jas3part", "x.jas3part.json")
+	for range 2 {
+		if err := DiscardDownload(to); err != nil {
+			t.Error(err)
+		}
+		only(t, filepath.Dir(to))
+	}
 }
 
 func TestDownloadDestinations(t *testing.T) {

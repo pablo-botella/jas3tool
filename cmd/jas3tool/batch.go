@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pablo-botella/jas3tool/internal/text"
 	"github.com/pablo-botella/jas3tool/s3client"
 	"github.com/pablo-botella/jas3tool/transfer"
 )
@@ -69,9 +70,9 @@ func (a *app) report(r result) error {
 			return nil
 		}
 	}
-	line := visible(what) + versionName(r.Version)
+	line := text.Visible(what) + versionName(r.Version)
 	if r.To != "" {
-		line += " -> " + visible(r.To)
+		line += " -> " + text.Visible(r.To)
 	}
 	switch {
 	case r.State == stateSkipped:
@@ -236,11 +237,11 @@ func (a *app) summary(op string, t *tally) error {
 	}
 	parts := []string{fmt.Sprintf("%d done", done)}
 	if a.opt.dryRun {
-		parts[0] = fmt.Sprintf("%d to do, %s", done, human(t.size.Load()))
+		parts[0] = fmt.Sprintf("%d to do, %s", done, text.Size(t.size.Load()))
 	} else if moved > 0 {
-		parts[0] += ", " + human(moved)
+		parts[0] += ", " + text.Size(moved)
 		if secs := took.Seconds(); secs > 0 {
-			parts[0] += " at " + human(int64(float64(moved)/secs)) + "/s"
+			parts[0] += " at " + text.Size(int64(float64(moved)/secs)) + "/s"
 		}
 	}
 	if skipped > 0 {
@@ -306,10 +307,10 @@ func (t *tally) line(rate float64) string {
 	}
 	line := fmt.Sprintf("%d of %d%s", t.done.Load()+t.failed.Load()+t.skipped.Load(), found, more)
 	if size > 0 || moved > 0 {
-		line += fmt.Sprintf("  %s of %s%s", human(moved), human(max(size, moved)), more)
+		line += fmt.Sprintf("  %s of %s%s", text.Size(moved), text.Size(max(size, moved)), more)
 	}
 	if rate > 0 {
-		line += fmt.Sprintf("  %s/s", human(int64(rate)))
+		line += fmt.Sprintf("  %s/s", text.Size(int64(rate)))
 		if left := float64(size-moved) / rate; more == "" && left > 0 && left < 1e6 {
 			line += fmt.Sprintf("  %v left", time.Duration(left*float64(time.Second)).Round(time.Second))
 		}

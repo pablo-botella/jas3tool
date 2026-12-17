@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pablo-botella/jas3tool/internal/text"
 	"github.com/pablo-botella/jas3tool/s3client"
 )
 
@@ -175,7 +176,7 @@ func (n *size) String() string {
 	if n == nil || *n == 0 {
 		return ""
 	}
-	return human(int64(*n))
+	return text.Size(int64(*n))
 }
 
 func (n *size) Set(s string) error {
@@ -191,18 +192,6 @@ func (n *size) Set(s string) error {
 	}
 	*n = size(v * unit)
 	return nil
-}
-
-// human writes an amount of bytes for people.
-func human(n int64) string {
-	if n < 1024 {
-		return fmt.Sprintf("%d B", n)
-	}
-	v, unit := float64(n)/1024, 0
-	for v >= 999.95 && unit < 4 {
-		v, unit = v/1024, unit+1
-	}
-	return fmt.Sprintf("%.1f %ciB", v, "KMGTP"[unit])
 }
 
 // age is a duration that can also be in days: 7d, 12h, 1h30m.

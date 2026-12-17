@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pablo-botella/jas3tool/internal/text"
 	"github.com/pablo-botella/jas3tool/profiles"
 	"github.com/pablo-botella/jas3tool/s3client"
 )
@@ -56,14 +57,14 @@ func local(t time.Time) string {
 
 func (a *app) amount(n int64) string {
 	if a.opt.human {
-		return human(n)
+		return text.Size(n)
 	}
 	return fmt.Sprint(n)
 }
 
 // row writes one line of a listing: when, how much and what.
 func (a *app) row(when, size, name string) error {
-	return a.out.text("%-19s  %12s  %s\n", when, size, visible(name))
+	return a.out.text("%-19s  %12s  %s\n", when, size, text.Visible(name))
 }
 
 var cmdList = &command{
@@ -248,7 +249,7 @@ func (a *app) listVersions(d address) error {
 					}
 					err = a.out.record(e)
 				} else {
-					err = a.out.text("%-19s  %12s  %s%s\n", local(v.Modified), size, visible(v.Key), versionName(v.ID))
+					err = a.out.text("%-19s  %12s  %s%s\n", local(v.Modified), size, text.Visible(v.Key), versionName(v.ID))
 				}
 			}
 			if err != nil {
@@ -329,10 +330,10 @@ func (a *app) describe(d address, info *s3client.Info) error {
 	var sb strings.Builder
 	line := func(name, v string) {
 		if v != "" {
-			fmt.Fprintf(&sb, "  %-20s  %s\n", name, visible(v))
+			fmt.Fprintf(&sb, "  %-20s  %s\n", name, text.Visible(v))
 		}
 	}
-	fmt.Fprintf(&sb, "%s\n", visible(d.String()))
+	fmt.Fprintf(&sb, "%s\n", text.Visible(d.String()))
 	line("size", a.amount(info.Size))
 	line("modified", local(info.Modified))
 	line("content-type", info.ContentType)
@@ -434,7 +435,7 @@ func (a *app) usage(d address) error {
 				Size    int64  `json:"size"`
 			}{"usage", at.String(), at.bucket, key, sum.objects, sum.bytes})
 		} else {
-			err = a.out.text("%14s  %9d  %s\n", a.amount(sum.bytes), sum.objects, visible(at.String()))
+			err = a.out.text("%14s  %9d  %s\n", a.amount(sum.bytes), sum.objects, text.Visible(at.String()))
 		}
 		if err != nil {
 			return err
@@ -497,7 +498,7 @@ nobody does. This is for a bucket, or for what begins like an address.`,
 				if a.opt.json {
 					err = a.out.record(e)
 				} else {
-					err = a.out.text("%-19s  %s%s\n", local(u.Started), visible(at.String()), state)
+					err = a.out.text("%-19s  %s%s\n", local(u.Started), text.Visible(at.String()), state)
 				}
 				if err != nil {
 					return err
@@ -565,12 +566,12 @@ something, to know whether it is there and takes the keys.`,
 			if a.opt.json {
 				err = a.out.record(r)
 			} else {
-				err = a.out.text("%-16s  %-40s  %-12s  %s", visible(name), visible(p.Endpoint), visible(cmp.Or(p.Region, "-")), visible(r.Keys))
+				err = a.out.text("%-16s  %-40s  %-12s  %s", text.Visible(name), text.Visible(p.Endpoint), text.Visible(cmp.Or(p.Region, "-")), text.Visible(r.Keys))
 				if a.opt.check {
-					a.out.text("  %s", visible(r.Check))
+					a.out.text("  %s", text.Visible(r.Check))
 				}
 				if r.Error != "" {
-					a.out.text(": %s", visible(r.Error))
+					a.out.text(": %s", text.Visible(r.Error))
 				}
 				a.out.text("\n")
 			}

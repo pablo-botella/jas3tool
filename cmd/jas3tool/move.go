@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pablo-botella/jas3tool/internal/text"
 	"github.com/pablo-botella/jas3tool/s3client"
 	"github.com/pablo-botella/jas3tool/transfer"
 )
@@ -1039,7 +1040,7 @@ func (a *app) removed(t *tally) error {
 		line = fmt.Sprintf("%d to delete", t.done.Load())
 	}
 	if size := t.moved.Load(); size > 0 {
-		line += ", " + human(size)
+		line += ", " + text.Size(size)
 	}
 	if n := t.failed.Load(); n > 0 {
 		line += fmt.Sprintf(", %d failed", n)

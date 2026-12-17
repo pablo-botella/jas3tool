@@ -10,8 +10,9 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/pablo-botella/jas3tool/internal/text"
 )
 
 // errOutput is why everything stops when nobody reads what is written.
@@ -71,7 +72,7 @@ func (p *printer) note(format string, args ...any) {
 	defer p.mu.Unlock()
 	p.clear()
 	p.out.Flush()
-	fmt.Fprintln(p.err, visible(fmt.Sprintf(format, args...)))
+	fmt.Fprintln(p.err, text.Visible(fmt.Sprintf(format, args...)))
 }
 
 // flush makes what has been written so far be seen.
@@ -111,39 +112,3 @@ func (p *printer) close() {
 	p.clear()
 	p.out.Flush()
 }
-
-// visible writes a name so that it stays on its line and does nothing to the terminal:
-// a key can have any character.
-func visible(s string) string {
-	odd := func(r rune) bool {
-		return unicode.IsControl(r) || r == utf8.RuneError || r == '\u2028' || r == '\u2029' || isBidi(r)
-	}
-	if !strings.ContainsFunc(s, odd) {
-		return s
-	}
-	var sb strings.Builder
-	for i := 0; i < len(s); {
-		r, n := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case r == utf8.RuneError && n == 1:
-			fmt.Fprintf(&sb, `\x%02x`, s[i])
-		case r == '\n':
-			sb.WriteString(`\n`)
-		case r == '\r':
-			sb.WriteString(`\r`)
-		case r == '\t':
-			sb.WriteString(`\t`)
-		case odd(r) && r < 0x100:
-			fmt.Fprintf(&sb, `\x%02x`, r)
-		case odd(r):
-			fmt.Fprintf(&sb, `\u%04x`, r)
-		default:
-			sb.WriteRune(r)
-		}
-		i += n
-	}
-	return sb.String()
-}
-
-// isBidi tells the characters that change the order the others are shown in.
-func isBidi(r rune) bool { return r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069' }

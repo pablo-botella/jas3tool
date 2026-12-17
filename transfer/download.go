@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pablo-botella/jas3tool/internal/lock"
 	"github.com/pablo-botella/jas3tool/s3client"
 )
 
@@ -225,8 +226,10 @@ func create(path string, o meta, part int64, resume bool) (*partial, error) {
 	if w.f, err = os.OpenFile(w.path, os.O_RDWR|os.O_CREATE, 0o666); err != nil {
 		return nil, err
 	}
-	err = lock(w.f)
-	if err == nil {
+	err = lock.File(w.f)
+	if errors.Is(err, lock.ErrTaken) {
+		err = ErrBusy
+	} else {
 		// Whoever had it until now may have given it its final name: then this is
 		// no longer a partial file, and is not to be touched.
 		mine, e1 := w.f.Stat()
@@ -243,6 +246,27 @@ func create(path string, o meta, part int64, resume bool) (*partial, error) {
 		w.state = old
 	}
 	return w, nil
+}
+
+// DiscardDownload deletes what a download with Resume that was interrupted left next to a
+// file, if it left anything and nobody is going on with it.
+func DiscardDownload(path string) error {
+	w := partial{path: beside(path, ".jas3part")}
+	w.notes = w.path + ".json"
+	f, err := os.OpenFile(w.path, os.O_RDWR, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	err = lock.File(f)
+	f.Close() // what is open cannot be deleted everywhere
+	if errors.Is(err, lock.ErrTaken) {
+		return fmt.Errorf("%s: %w", path, ErrBusy)
+	}
+	os.Remove(w.notes)
+	return os.Remove(w.path)
 }
 
 // remember reads the state that was written down the last time. If it cannot be

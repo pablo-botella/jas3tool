@@ -27,6 +27,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/pablo-botella/jas3tool/internal/hint"
 	"github.com/pablo-botella/jas3tool/profiles"
 	"github.com/pablo-botella/jas3tool/s3client"
 	"github.com/pablo-botella/jas3tool/transfer"
@@ -87,11 +88,10 @@ var errReported = errors.New("something failed")
 
 // app is one run of the program.
 type app struct {
-	ctx  context.Context
-	opt  options
-	in   io.Reader
-	out  *printer
-	args []string
+	ctx context.Context
+	opt options
+	in  io.Reader
+	out *printer
 
 	mover *transfer.Mover
 	match *transfer.Filter
@@ -121,6 +121,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return exitUsage
 		default:
 			fmt.Fprintf(stderr, "jas3tool: %v\n", err)
+			if h := hint.Of(err); h != "" {
+				fmt.Fprintf(stderr, "          %s\n", h)
+			}
 		}
 		return exitFailed
 	}

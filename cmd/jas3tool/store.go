@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pablo-botella/jas3tool/internal/text"
 	"github.com/pablo-botella/jas3tool/profiles"
 	"github.com/pablo-botella/jas3tool/s3client"
 	"github.com/pablo-botella/jas3tool/transfer"
@@ -73,13 +74,13 @@ func (d address) String() string {
 func withVersion(arg, version string) string { return arg + "\x00" + version }
 
 // name is the address, and which version it is about, for people.
-func (d address) name() string { return visible(d.String()) + versionName(d.version) }
+func (d address) name() string { return text.Visible(d.String()) + versionName(d.version) }
 
 func versionName(version string) string {
 	if version == "" {
 		return ""
 	}
-	return "  (version " + visible(version) + ")"
+	return "  (version " + text.Visible(version) + ")"
 }
 
 // with is the address of another key in the same place.

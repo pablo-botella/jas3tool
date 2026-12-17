@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="color-scheme" content="light dark">
+<title>jas3tool</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<!-- In this order: the components are made out of what there is here, so it has to be
+     complete before closure-ui begins. -->
+<script src="icons.js" defer></script>
+<script src="base.js" defer></script>
+<script src="closure-ui/closure-ui.min.js" defer></script>
+<script src="browse.js" defer></script>
+<script src="details.js" defer></script>
+<script src="do.js" defer></script>
+<script src="work.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<data-map id="kinds"></data-map>
+<data-map id="weights"></data-map>
+
+<closure-dashboard id="frame">
+  <dash-header>
+    <closure-btn class="sign" data-do="back" data-icon="back" nolabel label="Back (Alt+Left)"></closure-btn>
+    <closure-btn class="sign" data-do="forward" data-icon="forward" nolabel label="Forward (Alt+Right)"></closure-btn>
+    <closure-btn class="sign" data-do="up" data-icon="up" nolabel label="Up (Backspace)"></closure-btn>
+    <closure-btn class="sign" data-do="refresh" data-icon="refresh" nolabel label="Read it again (F5)"></closure-btn>
+    <div id="address">
+      <div id="crumbs" role="group" aria-label="Address"></div>
+      <input id="typed" aria-label="Address" spellcheck="false" autocomplete="off" hidden>
+    </div>
+    <input id="filter" type="search" placeholder="Filter" aria-label="Filter by name" title="Filter by name (Ctrl+F). * is anything, and ? any character" spellcheck="false" autocomplete="off">
+  </dash-header>
+
+  <dash-nav aria-label="Stores">
+    <div id="stores"></div>
+    <closure-btn id="add-store" data-do="add-store" data-icon="add">Add a store</closure-btn>
+  </dash-nav>
+
+  <dash-client>
+    <div id="tools" role="toolbar" aria-label="What to do">
+      <closure-btn data-do="upload-files" data-icon="upload" title="Upload files (Ctrl+U)"><span>Upload files</span></closure-btn>
+      <closure-btn data-do="upload-folder" data-icon="upload-folder" title="Upload a folder"><span>Upload folder</span></closure-btn>
+      <closure-btn data-do="new-folder" data-icon="new-folder" title="New folder (Ctrl+Shift+N)"><span>New folder</span></closure-btn>
+      <i class="gap"></i>
+      <closure-btn data-do="download" data-icon="download" title="Download"><span>Download</span></closure-btn>
+      <closure-btn data-do="undelete" id="undelete" data-icon="restore" title="Bring back" hidden><span>Bring back</span></closure-btn>
+      <closure-btn data-do="delete" data-icon="delete" title="Delete (Del)"><span>Delete</span></closure-btn>
+      <closure-btn class="sign" data-do="menu" data-icon="more" nolabel label="More" aria-haspopup="menu"></closure-btn>
+      <i class="push"></i>
+      <label title="All there is under this folder, in one list"><input type="checkbox" id="flat">Include subfolders</label>
+      <label id="deleted-label" title="Also what was deleted and can be brought back" hidden><input type="checkbox" id="deleted">Show deleted</label>
+      <closure-btn class="sign" data-do="details" data-icon="panel" nolabel label="Details (Alt+Enter)" aria-pressed="false"></closure-btn>
+    </div>
+
+    <closure-status-bar id="said" type="danger" role="alert" hidden>
+      <status-msg><div></div></status-msg>
+      <closure-btn class="sign" data-do="hush" data-icon="close" nolabel label="Close"></closure-btn>
+    </closure-status-bar>
+
+    <div id="middle">
+      <div id="list">
+        <closure-data-grid id="rows" page-size="20" scroll="window" aria-label="Objects">
+          <grid-col name="mark" type="btn" width="34" align="center" plain-buttons>
+            <closure-btn mode="event" event="row-mark" show-bind="marked" data-icon="marked" title="Marked"></closure-btn>
+            <closure-btn mode="event" event="row-mark" show-bind="unmarked" data-icon="unmarked" title="Mark it (Space)"></closure-btn>
+          </grid-col>
+          <grid-col name="kind" width="30" align="center" map-data-id="kinds"></grid-col>
+          <grid-col name="shown" label="Name" collapse></grid-col>
+          <grid-col name="size" label="Size" width="86" align="right"></grid-col>
+          <grid-col name="weight" width="92" align="left" map-data-id="weights"></grid-col>
+          <grid-col name="modified" label="Modified" width="134" align="left"></grid-col>
+          <grid-col name="more" type="btn" width="32" align="center" plain-buttons>
+            <closure-btn mode="event" event="row-menu" data-icon="more" title="What can be done with it"></closure-btn>
+          </grid-col>
+          <grid-key key="enter,dblclick" mode="event" event="row-open"></grid-key>
+          <grid-key key="space,insert" mode="event" event="row-mark-next"></grid-key>
+          <query-definition url="/api/rows">
+            <query-param name="view"></query-param>
+            <query-param name="offset" bind="grid.offset"></query-param>
+            <query-param name="limit" bind="grid.limit"></query-param>
+            <query-param name="goto" bind="grid.goto_id"></query-param>
+          </query-definition>
+          <on-no-results></on-no-results>
+        </closure-data-grid>
+        <div id="reading" hidden></div>
+      </div>
+
+      <aside id="details" aria-label="Details" hidden>
+        <p id="no-details">Choose something, and here is what there is to know of it.</p>
+        <closure-row-viewer target="rows">
+          <h2 bind="shown"></h2>
+          <div id="preview"></div>
+          <div bind-show="wrong">
+            <p class="bad" bind="wrong"></p>
+            <p bind="why" bind-show="why"></p>
+          </div>
+          <div bind-show="deleted">
+            <p>It is deleted, and it can be brought back because the bucket keeps versions.</p>
+            <closure-btn data-do="undelete" data-icon="restore">Bring back</closure-btn>
+          </div>
+          <div bind-show="folder">
+            <dl bind-show="weighed">
+              <div><dt>Weighs</dt><dd bind="size"></dd></div>
+              <div><dt>Objects</dt><dd bind="objects"></dd></div>
+              <div><dt>Added up</dt><dd bind="weighed"></dd></div>
+            </dl>
+            <p bind-hide="weighed">What there is in it, all together, is not written anywhere: it has to be added up.</p>
+            <closure-btn data-do="weigh" data-icon="weigh">Add it up</closure-btn>
+          </div>
+          <dl bind-show="exact">
+            <div><dt>Size</dt><dd><span bind="size"></span>, <span bind="exact"></span></dd></div>
+            <div><dt>Modified</dt><dd bind="changed"></dd></div>
+            <div bind-show="type"><dt>Type</dt><dd bind="type"></dd></div>
+            <div bind-show="md5"><dt>MD5</dt><dd bind="md5"></dd></div>
+            <div bind-hide="md5"><dt>ETag</dt><dd bind="etag"></dd></div>
+            <div bind-show="class"><dt>Class</dt><dd bind="class"></dd></div>
+            <div bind-show="encrypted"><dt>Encrypted</dt><dd bind="encrypted"></dd></div>
+          </dl>
+          <dl bind-rows="headers" bind-show="headers"><div><dt bind="name"></dt><dd bind="value"></dd></div></dl>
+          <div bind-show="metadata">
+            <h3>Metadata</h3>
+            <dl bind-rows="metadata"><div><dt bind="name"></dt><dd bind="value"></dd></div></dl>
+          </div>
+          <div bind-show="address">
+            <h3>Where it is</h3>
+            <div class="copied"><code bind="address"></code><closure-btn class="sign" data-do="copy-address" data-icon="copy" nolabel label="Copy this address, the one the command line takes"></closure-btn></div>
+            <div class="copied"><code bind="url"></code><closure-btn class="sign" data-do="copy-url" data-icon="copy" nolabel label="Copy this URL, which works if anybody can read the object"></closure-btn></div>
+          </div>
+          <div id="links" bind-show="address">
+            <h3>Let somebody read it</h3>
+            <div class="line">
+              <select id="how-long" aria-label="For how long"><option value="3600">for an hour</option><option value="86400">for a day</option><option value="604800">for 7 days</option></select>
+              <closure-btn data-do="copy-link" data-icon="link">Copy link</closure-btn>
+            </div>
+          </div>
+          <div bind-show="several">
+            <h3>Versions</h3>
+            <closure-data-grid id="versions" detail-of="rows" detail-rows="versions" page-size="20" scroll="continuous" auto-fit>
+              <grid-col name="when" label="When" fill></grid-col>
+              <grid-col name="size" label="Size" align="right"></grid-col>
+              <grid-col name="act" type="btn" align="right" plain-buttons>
+                <closure-btn mode="event" event="version-get" show-bind="has" data-icon="download" title="Download this version"></closure-btn>
+                <closure-btn mode="event" event="version-restore" show-bind="old" data-icon="restore" title="Make it the last one again"></closure-btn>
+                <closure-btn mode="event" event="version-delete" data-icon="delete" title="Delete this version"></closure-btn>
+              </grid-col>
+            </closure-data-grid>
+            <p bind-show="moreVersions">There are more.</p>
+          </div>
+        </closure-row-viewer>
+      </aside>
+    </div>
+
+    <div id="work" aria-label="Work that is going on"></div>
+    <closure-status-bar id="status" role="status">
+      <span id="total"></span>
+      <span id="marked"></span>
+      <span id="weighing" hidden><span></span><closure-btn data-do="weigh-stop">Stop</closure-btn></span>
+      <i class="push"></i>
+      <span id="held" hidden><span></span><closure-btn data-do="paste">Paste here</closure-btn><closure-btn class="sign" data-do="forget-held" data-icon="close" nolabel label="Forget it"></closure-btn></span>
+    </closure-status-bar>
+  </dash-client>
+</closure-dashboard>
+
+<closure-lightbox id="ask"></closure-lightbox>
+</body>
+</html>
