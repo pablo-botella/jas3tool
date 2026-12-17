@@ -8,3 +8,5 @@ __publish.bat
 # credentials files never belong in the repository
 credentials.json
 *.credentials.json
+# crash dumps of MSYS programs
+*.stackdump
