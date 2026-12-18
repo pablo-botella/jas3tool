@@ -143,6 +143,9 @@ func (s *screen) write(text string) {
 func (s *screen) picture(name string) {
 	dir := *picturesIn
 	if dir == "" {
+		if !s.t.Failed() {
+			return // unasked for, a picture is only worth keeping to see what went wrong
+		}
 		dir = os.TempDir()
 	}
 	os.MkdirAll(dir, 0o777)

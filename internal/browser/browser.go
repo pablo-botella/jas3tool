@@ -84,6 +84,13 @@ func Start(program string) (_ *Browser, err error) {
 		args = append(args, "--no-sandbox") // in a container there is nothing to make one with
 	}
 	b.cmd = exec.Command(program, append(args, "about:blank")...)
+	// What it writes in the folder of temporary files goes in one of its own, and with it.
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	b.cmd.Env = append(os.Environ(), "TMP="+tmp, "TEMP="+tmp, "TMPDIR="+tmp)
 	if err := b.cmd.Start(); err != nil {
 		os.RemoveAll(dir)
 		return nil, err
