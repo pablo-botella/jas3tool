@@ -48,7 +48,7 @@ func TestPage(t *testing.T) {
 		{"first", pageFirst}, {"browse", pageBrowse}, {"names", pageNames}, {"order", pageOrder}, {"marks", pageMarks},
 		{"pages", pagePages}, {"menus", pageMenus}, {"questions", pageQuestions}, {"work", pageWork}, {"failures", pageFailures},
 		{"held", pageHeld}, {"details", pageDetails}, {"versions", pageVersions}, {"weigh", pageWeigh}, {"stores", pageStores},
-		{"memory", pageMemory}, {"slow", pageSlow}, {"errors", pageErrors}, {"sizes", pageSizes},
+		{"memory", pageMemory}, {"slow", pageSlow}, {"errors", pageErrors}, {"sizes", pageSizes}, {"late", pageLate},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := &screen{fixture: fresh(t), b: b}
@@ -173,7 +173,7 @@ func (s *screen) is(js string, want any) {
 			return
 		}
 		if time.Now().After(end) {
-			s.t.Errorf("%s\n   is: %v %v\nshould be: %s", js, got, err, text)
+			s.t.Errorf("%s\n   is: %v %v\nshould be: %s%s", js, got, err, text, s.trail())
 			return
 		}
 	}
@@ -203,6 +203,35 @@ const (
 func (s *screen) names(want ...string) {
 	s.t.Helper()
 	s.is(drawn, strings.Join(want, "|"))
+}
+
+// trace keeps in the page what is done with what it opens, for a scene that fails now and
+// then: what it keeps comes out with the failure. The functions are the same ones, and
+// what they have of their own too.
+func (s *screen) trace() {
+	s.t.Helper()
+	s.js(`window.trail = [];
+		const note = (what, args) => trail.push([Math.round(performance.now()), what, JSON.stringify(args)?.slice(0, 100),
+			"seeking:" + (seeking?.name ?? "-"), "cursor:" + (cursor.row?.name ?? "-"), "changes:" + state.changes,
+			"reading:" + state.reading, "calls:" + openHere.calls + "/" + openHere.applied].join(" "));
+		for (const name of ["openHere", "take", "redraw", "sought", "came"]) {
+			window[name] = new Proxy(window[name], {
+				apply(f, self, args) {
+					note(name, name === "take" ? [args[0]?.changes, args[0]?.reading, args[1]] : args);
+					return Reflect.apply(f, self, args);
+				},
+			});
+		}
+		rows.addEventListener("row-select", (e) => note("row-select", [e.detail.row?.name, e.detail.index]));`)
+}
+
+// trail is what trace has kept, the last of it.
+func (s *screen) trail() string {
+	var lines []string
+	if err := s.p.Eval(`window.trail ? trail.slice(-80) : []`, &lines); err != nil || len(lines) == 0 {
+		return ""
+	}
+	return "\nwhat the page did:\n  " + strings.Join(lines, "\n  ")
 }
 
 // on waits for the cursor to be on a row.
@@ -700,6 +729,7 @@ func pageQuestions(s *screen) {
 func pageWork(s *screen) {
 	dir := s.t.TempDir()
 	s.in("in/")
+	s.trace()
 	s.press("alt+Enter") // the details show the beginning of a text, and that is one of the parts that are slow
 	s.is(`$("#details").hidden`, true)
 	small := write(s.t, filepath.Join(dir, "small.txt"), "x")
@@ -1060,4 +1090,40 @@ func pageSizes(s *screen) {
 	s.click(`$$("#stores dash-nav-item span").find((e) => e.textContent === "other")`)
 	s.is(crumb, "main > other")
 	s.is(`$("#stores").checkVisibility()`, false)
+}
+
+// pageLate is for a reading of the folder that was asked for before another one, and whose
+// answer comes after it: what it says is older, and the cursor stays where the other one
+// took it.
+func pageLate(s *screen) {
+	s.put("in/big.bin", "in/small.txt")
+	s.in("in/")
+	s.trace()
+	s.names("big.bin", "small.txt")
+	s.press("End")
+	s.on("small.txt")
+	s.js(`const real = window.fetch;
+		let first = true;
+		window.fetch = async (url, o) => {
+			const late = first && String(url).endsWith("/api/open");
+			if (late) first = false;
+			const res = await real(url, o);
+			if (late) {
+				await new Promise((r) => setTimeout(r, 1000));
+				window.lateDone = true;
+			}
+			return res;
+		};
+		openHere({ again: true });`)
+	s.user.will(choose("Name", "pictures"))
+	s.press("ctrl+shift+N")
+	s.names("pictures/", "big.bin", "small.txt")
+	s.on("pictures/")
+	s.until("window.lateDone")
+	s.still()
+	s.names("pictures/", "big.bin", "small.txt")
+	s.on("pictures/")
+	if trail := s.trail(); !strings.Contains(trail, "openHere [{") || !strings.Contains(trail, "row-select") {
+		s.t.Errorf("what is kept of what the page did is not all:%s", trail)
+	}
 }

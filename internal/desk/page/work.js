@@ -146,6 +146,7 @@ const work = {
 
 function timeLeft(s) {
   if (s < 60) return s + " s left";
-  if (s < 3600) return Math.round(s / 60) + " min left";
-  return Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min left";
+  const m = Math.round(s / 60); // rounded before it is split, or 7,199 s are 1 h 60 min
+  if (m < 60) return m + " min left";
+  return Math.floor(m / 60) + " h " + (m % 60) + " min left";
 }

@@ -27,6 +27,9 @@ exit /b 1
     <child-project id="cli" name="jas3tool-cli" path="./cmd/jas3tool" project-type="Go-CLI">
       <embed filename="jas3tool_generated_embed.go" module-name="main" embed-parent="*" embed-version="{$$$ ver:version $$$}"></embed>
     </child-project>
+    <child-project id="gui" name="jas3gui" path="./cmd/jas3gui" project-type="Go-CLI">
+      <embed filename="jas3gui_generated_embed.go" module-name="main" embed-parent="*" embed-version="{$$$ ver:version $$$}"></embed>
+    </child-project>
   </project>
   <version-history max="10">
   </version-history>

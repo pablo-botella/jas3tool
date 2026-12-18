@@ -176,7 +176,7 @@ async function openHere({ again, seek } = {}) {
     state = { ...blank, reading: !!here.profile };
     drawState();
   }
-  const my = turn;
+  const my = turn, call = ++openHere.calls;
   let s, done;
   openHere.now = new Promise((r) => (done = r));
   openHere.busy++;
@@ -188,7 +188,8 @@ async function openHere({ again, seek } = {}) {
     openHere.busy--;
     done();
   }
-  if (my !== turn) return;
+  if (my !== turn || call !== openHere.calls) return; // what was asked for later says how it is
+  openHere.applied = call;
   const before = state;
   opened = true;
   state = s;
@@ -203,6 +204,8 @@ async function openHere({ again, seek } = {}) {
 // them, it has them again then.
 openHere.now = Promise.resolve();
 openHere.busy = 0;
+openHere.calls = 0; // asked for in all
+openHere.applied = 0; // the last of them that is in the table
 
 // take is for what the program says of what is open. Mine is how many of the changes were
 // asked for here, and are in the table already.
@@ -248,7 +251,7 @@ function sought() {
   if (got === name) {
     seeking = null;
     if (loud && name.endsWith("/")) openRow(cursor.row); // a folder, written without its slash
-  } else if (state.reading) {
+  } else if (state.reading || openHere.applied !== openHere.calls) {
     return; // it can be on its way
   } else if (loud && !name.endsWith("/")) {
     seeking = { name: name + "/", loud };
