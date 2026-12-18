@@ -245,9 +245,13 @@ closure-dashboard > dash-header, closure-dashboard > dash-nav, closure-dashboard
 #rows .dg-page-btn:hover:not(:disabled) { background: var(--press); }
 #rows .dg-page-info { padding: 0 8px; background: none; color: var(--ink); font-weight: 400; }
 
-#rows .dg-table tbody tr td.dg-no-results:first-child { height: auto; padding: 12vh 24px 24px !important; border: 0; white-space: normal; line-height: 1.4; font-size: 13px; color: var(--dim); }
+#rows .dg-table tbody tr td.dg-no-results:first-child { height: auto; padding: 12vh 0 24px !important; border: 0; white-space: normal; line-height: 1.4; font-size: 13px; color: var(--dim); }
 #rows .dg-table tbody tr:hover td.dg-no-results { background: none; }
-#rows .dg-no-results > * { max-width: 440px; margin: 0 auto 12px; overflow-wrap: anywhere; }
+/* What is said goes in the middle of what is seen of the list, 100cqw, and not in that of
+   the cell: WebKit makes the table wider than the list when its one row is a cell that
+   spans columns of given widths, and the list hides what is beyond. */
+#rows .dg-no-results .why { --wide: min(440px, calc(100cqw - 48px)); width: var(--wide); margin-left: calc((100cqw - var(--wide)) / 2); }
+#rows .dg-no-results .why > * { margin: 0 0 12px; overflow-wrap: anywhere; }
 #rows .dg-no-results h2 { font-size: 16px; font-weight: 600; color: var(--ink); }
 #rows .dg-no-results small { display: block; font-size: 12px; user-select: text; }
 

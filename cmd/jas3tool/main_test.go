@@ -965,6 +965,39 @@ func TestNobodyReads(t *testing.T) {
 	}
 }
 
+// The line that says how things go is there only when errors go to a terminal, and the
+// other tests write to buffers. The null device is a character device, as a terminal
+// is, and takes the place of one.
+func TestStatusLine(t *testing.T) {
+	b := newBench(t)
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	if !newPrinter(io.Discard, null, func(error) {}).live {
+		t.Skip("the null device is not a character device here")
+	}
+	b.set(b.web, "docs", "a=1", "b=2", "x/1.txt=1", "x/2.txt=2")
+	b.write("up/c.txt", "3")
+	for _, args := range [][]string{
+		{"get", "-r", "s3://docs/x/", "down"},
+		{"put", "-r", "up", "s3://docs/up/"},
+		{"cp", "s3://docs/a", "s3://docs/a2"},
+		{"mv", "s3://docs/a2", "s3://other@backup/a2"},
+		{"rm", "s3://docs/a"},
+		{"rm", "-r", "s3://docs/x/"},
+	} {
+		var out bytes.Buffer
+		if code := run(context.Background(), args, strings.NewReader(""), &out, null); code != exitOK {
+			t.Errorf("%q ended with %d: %s", args, code, &out)
+		}
+	}
+	b.same("docs", b.objects(b.web, "docs"), "b=2 up/c.txt=3")
+	b.same("backup", b.objects(b.other, "backup"), "a2=1")
+	b.same("files", b.files(), "down/1.txt=1 down/2.txt=2 up/c.txt=3")
+}
+
 func TestSizes(t *testing.T) {
 	for in, want := range map[string]int64{"1048576": 1 << 20, "64M": 64 << 20, "64MiB": 64 << 20, "64mb": 64 << 20, "1.5G": 3 << 29, "2 k": 2048, "1T": 1 << 40, "10b": 10} {
 		var n size

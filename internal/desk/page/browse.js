@@ -344,11 +344,12 @@ function drawState() {
 // explain leaves in the table what it has to say if there is nothing in it.
 function explain(filter) {
   const s = state;
-  const say = (title, text, [what, label], small) => nothing.replaceChildren(
+  const tell = (...parts) => nothing.replaceChildren(el("div", { class: "why" }, ...parts)); // see .why in the style
+  const say = (title, text, [what, label], small) => tell(
     el("h2", {}, title), el("p", {}, text), el("button", { type: "button", class: "main", "data-do": what }, label), small ? el("small", {}, small) : "");
   if (!here.profile) {
     if (!stores.length) say("Add your first store", "A store is the address of an S3-compatible service and the keys to ask it with. It goes in a credentials file, the same one the command line uses.", ["add-store", "Add a store"]);
-    else nothing.replaceChildren(el("h2", {}, "Choose a bucket"), el("p", {}, "They are on the left, under the name of their store."));
+    else tell(el("h2", {}, "Choose a bucket"), el("p", {}, "They are on the left, under the name of their store."));
   } else if (s.reading) nothing.replaceChildren();
   else if (filter && amount(s.all)) say("Nothing has that in its name", "The filter is looked for anywhere in the name. In it, * is anything, and ? any character.", ["no-filter", "Show everything"]);
   else if (!here.bucket) {

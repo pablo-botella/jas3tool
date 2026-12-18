@@ -263,6 +263,7 @@ func brief(d time.Duration) time.Duration {
 }
 
 // watch keeps the line that says how things go, until the function it returns is called.
+// That can be more than once: by a defer, and before it to write what comes after.
 func (t *tally) watch(out *printer) (stop func()) {
 	if !out.live || out.quiet || out.json {
 		return func() {}
@@ -296,7 +297,7 @@ func (t *tally) watch(out *printer) (stop func()) {
 			}
 		}
 	}()
-	return func() { close(done); <-ended }
+	return sync.OnceFunc(func() { close(done); <-ended })
 }
 
 func (t *tally) line(rate float64) string {
